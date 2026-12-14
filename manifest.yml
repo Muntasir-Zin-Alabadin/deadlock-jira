@@ -1,0 +1,21 @@
+modules:
+  jira:issuePanel:
+    - key: deadlock-hello-world-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: deadlock
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/eceadb6d-33bb-4d3f-b7f0-22b641e69f97
