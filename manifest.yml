@@ -1,18 +1,147 @@
 modules:
+  # Issue view panel: shows collisions for the issue being viewed.
   jira:issuePanel:
-    - key: deadlock-hello-world-issue-panel
-      resource: main
+    - key: deadlock-issue-panel
+      resource: issue-panel-ui
       resolver:
         function: resolver
       render: native
-      title: deadlock
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      title: Deadlock Collision Check
+      icon: resource:app-assets;deadlock-icon.svg
+
+  # Project page: the "Sprint Deadlock Radar" for the whole project.
+  jira:projectPage:
+    - key: deadlock-project-radar
+      resource: project-radar-ui
+      resolver:
+        function: resolver
+      render: native
+      title: Deadlock Radar
+      icon: resource:app-assets;deadlock-icon.svg
+
+  # Keeps the cached scan snapshot fresh whenever an issue changes.
+  trigger:
+    - key: deadlock-issue-sync-trigger
+      function: issue-trigger-fn
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+
+  # Assignable Rovo agent.
+  rovo:agent:
+    - key: deadlock-rovo-agent
+      name: Deadlock
+      description: Finds unlinked Jira issues that touch the same API routes, files, schema identifiers or components, and links them on request.
+      prompt: |
+        You are Deadlock, an assistant that finds hidden collisions between active Jira work items.
+        Two issues collide when they are not linked but share a technical identifier such as an API route,
+        a file path, an UPPER_SNAKE_CASE schema or environment name, or a component.
+
+        When the user asks about an issue, call scan-issue-collisions with the issue key.
+        Report each colliding issue key together with the exact shared identifiers.
+        Only call link-colliding-issues after the user has confirmed which two issues to link.
+        Never invent issue keys or identifiers. Use only what the actions return.
+      conversationStarters:
+        - Does this issue collide with other active work?
+        - Which issues share files or API routes with this one?
+        - Link the colliding issues you found
+      actions:
+        - scan-issue-collisions
+        - link-colliding-issues
+
+  # Actions used by the Rovo agent (and exposed as MCP tools below).
+  action:
+    - key: scan-issue-collisions
+      name: Scan issue collisions
+      function: rovo-action-fn
+      actionVerb: GET
+      description: Finds active issues in the same project that share technical identifiers with the given issue but are not linked to it.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: "The Jira issue key to check, for example ABC-123"
+    - key: link-colliding-issues
+      name: Link colliding issues
+      function: rovo-action-fn
+      actionVerb: CREATE
+      description: Creates a "Relates" link between two Jira issues. Only use after the user confirmed the pair.
+      inputs:
+        sourceKey:
+          title: Source issue key
+          type: string
+          required: true
+          description: "The first issue key, for example ABC-123"
+        targetKey:
+          title: Target issue key
+          type: string
+          required: true
+          description: "The second issue key, for example ABC-456"
+    - key: check_resource_collisions
+      name: Check resource collisions
+      function: mcp-tool-fn
+      actionVerb: GET
+      description: Finds active issues in a project that mention the technical identifiers (API routes, file paths, UPPER_SNAKE_CASE names) found in a free-text query.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: "The Jira project key, for example ABC"
+        query:
+          title: Query
+          type: string
+          required: true
+          description: "Free text containing identifiers, for example 'POST /api/orders src/orders/service.ts ORDER_TABLE'"
+    - key: get_project_deadlocks
+      name: Get project deadlocks
+      function: mcp-tool-fn
+      actionVerb: GET
+      description: Lists all active, unlinked issue pairs in a project that share technical identifiers.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: "The Jira project key, for example ABC"
+
+  # MCP server (Forge module type is rovo:mcp). Tools reference action keys.
+  rovo:mcp:
+    - key: deadlock-mcp-server
+      name: Deadlock Collision MCP
+      tools:
+        - check_resource_collisions
+        - get_project_deadlocks
+
   function:
     - key: resolver
       handler: index.handler
+    - key: issue-trigger-fn
+      handler: index.onIssueEvent
+    - key: rovo-action-fn
+      handler: index.onRovoAction
+    - key: mcp-tool-fn
+      handler: index.onMcpTool
+
 resources:
-  - key: main
-    path: src/frontend/index.jsx
+  - key: issue-panel-ui
+    path: src/frontend/index.tsx
+  - key: project-radar-ui
+    path: src/frontend/projectPage.tsx
+  - key: app-assets
+    path: src/frontend/assets
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+    # Teamwork Graph (read-only). One scope per object type the queries touch.
+    - read:graph:issue:jira
+    - read:graph:project:jira
+    - read:graph:user:atlassian
+
 app:
   runtime:
     name: nodejs24.x
